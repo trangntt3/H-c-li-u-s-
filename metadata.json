@@ -1,0 +1,6 @@
+{
+  "name": "Học liệu số Ngữ văn THPT",
+  "description": "Cổng học liệu số môn Ngữ văn dành cho khối 10, 11 và 12 của Tổ Ngữ văn THPT - Greenfield School.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
