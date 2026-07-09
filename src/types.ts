@@ -19,6 +19,8 @@ export interface Resource {
   videoUrl?: string;
   contentSnippet?: string; // Sơ lược nội dung
   tags: string[];
+  status?: 'pending' | 'approved' | 'rejected'; // Moderation status
+  approvedBy?: string;
 }
 
 export type UserRole = 'guest' | 'student' | 'teacher';
@@ -32,6 +34,7 @@ export interface User {
   avatarUrl?: string;
   schoolName?: string;
   isAdmin?: boolean;
+  isModerator?: boolean;  // Sole moderator flag
 }
 
 export interface UserProgress {

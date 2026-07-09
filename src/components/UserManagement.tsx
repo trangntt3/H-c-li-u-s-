@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { User, UserRole, Grade } from '../types';
 import { 
   User as UserIcon, Shield, GraduationCap, LogIn, ChevronDown, Check, 
-  UserPlus, AlertCircle, Settings, Trash2, Key, Info 
+  UserPlus, AlertCircle, Settings, Trash2, Key, Info, Eye, EyeOff
 } from 'lucide-react';
 
 interface UserManagementProps {
@@ -43,6 +43,10 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const currentTeachersCount = accounts.filter(u => u.role === 'teacher').length;
 
   const handleSwitchAccount = (account: User) => {
+    executeSwitchAccount(account);
+  };
+
+  const executeSwitchAccount = (account: User) => {
     onUserChange(account);
     setFullName(account.fullName);
     setEmail(account.email);
@@ -76,6 +80,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     });
 
     setShowManageModal(false);
+    alert('🎉 Cập nhật thông tin hồ sơ thành công.');
   };
 
   const handleRegisterAccount = (e: React.FormEvent) => {
@@ -101,16 +106,18 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     // Assign appropriate avatar seed
     const avatarSeed = regName.replace(/\s+/g, '');
     const isSpecialAdmin = formattedEmail === 'trang.ntt3@greenfield.edu.vn';
+    const isSpecialModerator = formattedEmail === 'thom.nth@greenfield.edu.vn' || regName.trim() === 'Ngô Thị Hương Thơm';
 
     const newUser: User = {
-      id: isSpecialAdmin ? 'teacher-admin' : `user-${Date.now()}`,
+      id: isSpecialAdmin ? 'teacher-admin' : isSpecialModerator ? 'teacher-moderator' : `user-${Date.now()}`,
       email: formattedEmail,
       fullName: regName.trim(),
       role: regRole,
       grade: regRole === 'student' ? regGrade : undefined,
       schoolName: regSchool,
       avatarUrl: `https://api.dicebear.com/7.x/adventurer/svg?seed=${avatarSeed}`,
-      isAdmin: isSpecialAdmin
+      isAdmin: isSpecialAdmin,
+      isModerator: isSpecialModerator
     };
 
     const newAccounts = [...accounts, newUser];
@@ -153,6 +160,13 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   };
 
   const getRoleBadge = (u: User) => {
+    if (u.isModerator || u.email === 'thom.nth@greenfield.edu.vn') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-purple-100 text-purple-700 border border-purple-200 shadow-xs">
+          <Shield size={10} className="fill-purple-200 text-purple-600 animate-pulse" /> Kiểm duyệt viên duy nhất
+        </span>
+      );
+    }
     if (u.isAdmin || u.email === 'trang.ntt3@greenfield.edu.vn') {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200">
@@ -421,6 +435,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                   </div>
                 )}
 
+
+
                 <div className="pt-3 flex gap-3 border-t border-gray-100">
                   <button
                     type="button"
@@ -538,6 +554,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                   </div>
                 )}
 
+
+
                 {regRole === 'teacher' && currentTeachersCount >= 10 && (
                   <div className="p-3 bg-red-50 border border-red-100 rounded-xl text-[10px] text-red-700 leading-normal">
                     ⚠️ <strong>Đã đạt giới hạn:</strong> Tổ Ngữ văn hiện có <strong>{currentTeachersCount} giáo viên</strong>. Bạn không thể thêm tài khoản giáo viên mới trừ khi xóa bớt một tài khoản giáo viên cũ từ danh sách.
@@ -566,6 +584,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
           </div>
         </div>
       )}
+
+
     </div>
   );
 };

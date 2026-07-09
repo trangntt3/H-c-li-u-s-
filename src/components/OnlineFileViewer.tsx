@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
-import { Resource } from '../types';
+import { Resource, User } from '../types';
 import { 
   FileText, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, Maximize2, 
   Printer, Search, RotateCw, Play, Volume2, Info, ArrowRight, CheckCircle2,
-  List, Presentation, Image as ImageIcon, Check, BookOpen
+  List, Presentation, Image as ImageIcon, Check, BookOpen, Download
 } from 'lucide-react';
 
 interface OnlineFileViewerProps {
   resource: Resource;
+  currentUser?: User;
+  onDownload?: (resourceId: string) => void;
 }
 
-export const OnlineFileViewer: React.FC<OnlineFileViewerProps> = ({ resource }) => {
+export const OnlineFileViewer: React.FC<OnlineFileViewerProps> = ({ 
+  resource,
+  currentUser,
+  onDownload
+}) => {
   const [fileType, setFileType] = useState<string>(() => {
     // 1. Check downloadUrl
     if (resource.downloadUrl) {
@@ -72,6 +78,18 @@ export const OnlineFileViewer: React.FC<OnlineFileViewerProps> = ({ resource }) 
 
   const handlePrint = () => {
     alert(`🖨️ Đang kết nối máy in tại Greenfield School để in tài liệu "${resource.title}".`);
+  };
+
+  const handleDownload = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (currentUser?.role === 'guest') {
+      alert('🔒 Bạn đang truy cập với vai trò Khách. Vui lòng chuyển sang vai trò "Học sinh" hoặc "Giáo viên" ở góc phải màn hình để tải tài liệu.');
+      return;
+    }
+    if (onDownload) {
+      onDownload(resource.id);
+    }
+    alert(`📥 Đã mô phỏng tải tài liệu về máy: "${resource.title}" (${resource.size}). File đã được lưu trữ offline thành công.`);
   };
 
   // Content Generation templates based on resource fields
@@ -149,6 +167,9 @@ export const OnlineFileViewer: React.FC<OnlineFileViewerProps> = ({ resource }) 
             </div>
 
             {/* Actions */}
+            <button onClick={handleDownload} className="p-1.5 bg-emerald-700 hover:bg-emerald-600 rounded-lg flex items-center gap-1 font-bold text-[10px]" title="Tải tệp PDF">
+              <Download size={14} /> Tải PDF
+            </button>
             <button onClick={handlePrint} className="p-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg" title="In ấn tài liệu">
               <Printer size={14} />
             </button>
@@ -219,11 +240,14 @@ export const OnlineFileViewer: React.FC<OnlineFileViewerProps> = ({ resource }) 
             <FileText size={15} className="text-blue-100" />
             <span>{docTitle}.docx - Microsoft Word Reader</span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <button onClick={handleDownload} className="p-1 bg-emerald-700 hover:bg-emerald-800 rounded text-[10px] px-2 flex items-center gap-1 font-bold">
+              <Download size={12} /> Tải bài tập (.docx)
+            </button>
             <button onClick={handlePrint} className="p-1 bg-blue-800 hover:bg-blue-900 rounded text-[10px] px-2 flex items-center gap-1 font-bold">
               <Printer size={12} /> In nhanh bản thảo
             </button>
-            <span className="text-[10px] bg-blue-800 px-2 py-0.5 rounded font-mono font-bold">Chế độ đọc tin cậy</span>
+            <span className="text-[10px] bg-blue-800 px-2 py-0.5 rounded font-mono font-bold hidden sm:inline">Chế độ đọc tin cậy</span>
           </div>
         </div>
 
@@ -338,7 +362,10 @@ export const OnlineFileViewer: React.FC<OnlineFileViewerProps> = ({ resource }) 
             <span>{docTitle}.pptx - PowerPoint Presentation Viewer</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] bg-orange-700 px-2 py-0.5 rounded font-bold font-mono">Trình chiếu Slide</span>
+            <button onClick={handleDownload} className="p-1 bg-emerald-700 hover:bg-emerald-800 rounded text-[10px] px-2 flex items-center gap-1 font-bold">
+              <Download size={12} /> Tải Slide (.pptx)
+            </button>
+            <span className="text-[10px] bg-orange-700 px-2 py-0.5 rounded font-bold font-mono hidden sm:inline">Trình chiếu Slide</span>
           </div>
         </div>
 
@@ -433,6 +460,13 @@ export const OnlineFileViewer: React.FC<OnlineFileViewerProps> = ({ resource }) 
           </div>
           
           <div className="flex items-center gap-2">
+            <button 
+              onClick={handleDownload} 
+              className="p-1 bg-emerald-700 hover:bg-emerald-800 rounded flex items-center gap-1 text-[10px] font-bold px-2.5"
+              title="Tải ảnh học liệu"
+            >
+              <Download size={12} /> Tải hình ảnh
+            </button>
             <button 
               onClick={handleRotate} 
               className="p-1 bg-slate-700 hover:bg-slate-600 rounded flex items-center gap-1 text-[10px] font-bold px-2.5"

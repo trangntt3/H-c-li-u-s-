@@ -388,10 +388,24 @@ export const ResourceCard: React.FC<ResourceCardProps> = ({
             </button>
           )}
 
-          {isTeacher && (
-            <span className="px-2 py-1 bg-purple-50 text-purple-700 border border-purple-100 rounded-xl text-[10px] font-bold flex items-center gap-0.5">
-              <ShieldAlert size={10} /> Đã kiểm duyệt
-            </span>
+          {(currentUser.role === 'teacher' || currentUser.isModerator) && (
+            <>
+              {(!resource.status || resource.status === 'approved') && (
+                <span className="px-2 py-1 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-xl text-[10px] font-bold flex items-center gap-0.5">
+                  <Check size={10} /> Đã duyệt
+                </span>
+              )}
+              {resource.status === 'pending' && (
+                <span className="px-2 py-1 bg-amber-50 text-amber-700 border border-amber-100 rounded-xl text-[10px] font-bold flex items-center gap-0.5 animate-pulse">
+                  <AlertTriangle size={10} /> Chờ duyệt
+                </span>
+              )}
+              {resource.status === 'rejected' && (
+                <span className="px-2 py-1 bg-red-50 text-red-700 border border-red-100 rounded-xl text-[10px] font-bold flex items-center gap-0.5">
+                  <ShieldAlert size={10} /> Bị từ chối
+                </span>
+              )}
+            </>
           )}
         </div>
 
@@ -486,7 +500,11 @@ export const ResourceCard: React.FC<ResourceCardProps> = ({
 
             {/* Online document preview and viewer */}
             <div className="mb-6">
-              <OnlineFileViewer resource={resource} />
+              <OnlineFileViewer 
+                resource={resource} 
+                currentUser={currentUser}
+                onDownload={onDownload}
+              />
             </div>
 
             {/* Title & Metadata */}

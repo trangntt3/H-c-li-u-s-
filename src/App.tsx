@@ -10,8 +10,11 @@ import { ResourceCard } from './components/ResourceCard';
 import { 
   Menu, X, BookOpen, FileText, Search, GraduationCap, PlusCircle, 
   AlertCircle, LayoutGrid, Info, Check, Sparkles, Filter, 
-  Trash2, Globe, HeartHandshake, BookCopy, Radio, ClipboardCheck
+  Trash2, Globe, HeartHandshake, BookCopy, Radio, ClipboardCheck, Cloud
 } from 'lucide-react';
+import { initAuth, googleSignIn, logout } from './lib/firebaseAuth';
+import { getOrCreateFolder, listFilesInFolder, uploadFileToDrive, uploadMockFileToDrive, DriveFile } from './lib/googleDrive';
+import { GoogleDriveManager } from './components/GoogleDriveManager';
 
 export default function App() {
   // Mobile menu toggle
@@ -85,6 +88,90 @@ export default function App() {
   const [uploadFileError, setUploadFileError] = useState('');
   const [isDragging, setIsDragging] = useState(false);
 
+  // Google Drive Integration States
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [driveUser, setDriveUser] = useState<any | null>(null);
+  const [driveAccessToken, setDriveAccessToken] = useState<string | null>(null);
+  const [driveFolderId, setDriveFolderId] = useState<string | null>(null);
+  const [driveFiles, setDriveFiles] = useState<DriveFile[]>([]);
+  const [isConnectingDrive, setIsConnectingDrive] = useState<boolean>(false);
+  const [isLoadingDriveFiles, setIsLoadingDriveFiles] = useState<boolean>(false);
+  const [saveToDrive, setSaveToDrive] = useState<boolean>(true);
+  const [showDrivePanel, setShowDrivePanel] = useState<boolean>(false);
+
+  // Initialize auth state listener
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      async (user, token) => {
+        setDriveUser(user);
+        setDriveAccessToken(token);
+        try {
+          setIsLoadingDriveFiles(true);
+          const folderId = await getOrCreateFolder('Greenfield School - Học liệu số Ngữ văn', token);
+          setDriveFolderId(folderId);
+          const files = await listFilesInFolder(folderId, token);
+          setDriveFiles(files);
+        } catch (e) {
+          console.error('Lỗi khi tải thông tin Google Drive:', e);
+        } finally {
+          setIsLoadingDriveFiles(false);
+        }
+      },
+      () => {
+        setDriveUser(null);
+        setDriveAccessToken(null);
+        setDriveFolderId(null);
+        setDriveFiles([]);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  const handleConnectDrive = async () => {
+    setIsConnectingDrive(true);
+    try {
+      const res = await googleSignIn();
+      if (res) {
+        setDriveUser(res.user);
+        setDriveAccessToken(res.accessToken);
+        const folderId = await getOrCreateFolder('Greenfield School - Học liệu số Ngữ văn', res.accessToken);
+        setDriveFolderId(folderId);
+        const files = await listFilesInFolder(folderId, res.accessToken);
+        setDriveFiles(files);
+        alert('🎉 Liên kết tài khoản Google Drive thành công! Toàn bộ tệp học liệu được đồng bộ vào thư mục chỉ định.');
+      }
+    } catch (error) {
+      console.error('Lỗi liên kết Google Drive:', error);
+      alert('❌ Liên kết Google Drive thất bại. Vui lòng xác thực lại quyền truy cập.');
+    } finally {
+      setIsConnectingDrive(false);
+    }
+  };
+
+  const handleDisconnectDrive = async () => {
+    if (window.confirm('Bạn có chắc chắn muốn ngắt liên kết Google Drive và đăng xuất khỏi Google?')) {
+      await logout();
+      setDriveUser(null);
+      setDriveAccessToken(null);
+      setDriveFolderId(null);
+      setDriveFiles([]);
+      alert('🔌 Đã ngắt liên kết Google Drive.');
+    }
+  };
+
+  const handleRefreshDriveFiles = async () => {
+    if (!driveAccessToken || !driveFolderId) return;
+    setIsLoadingDriveFiles(true);
+    try {
+      const files = await listFilesInFolder(driveFolderId, driveAccessToken);
+      setDriveFiles(files);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsLoadingDriveFiles(false);
+    }
+  };
+
   // Synchronize States to LocalStorage on modifications
   useEffect(() => {
     localStorage.setItem('greenfield_accounts', JSON.stringify(accounts));
@@ -109,6 +196,7 @@ export default function App() {
       setUploadFileName('');
       setUploadFileSize('');
       setUploadFileError('');
+      setSelectedFile(null);
     }
   }, [showTeacherUpload, currentUser]);
 
@@ -251,6 +339,7 @@ export default function App() {
       setUploadFileError(`⚠️ Định dạng tệp .${fileExtension} không được hỗ trợ. Vui lòng tải lên tệp: PDF, DOCX, PPTX, MP4, JPG hoặc PNG.`);
       setUploadFileName('');
       setUploadFileSize('');
+      setSelectedFile(null);
       return;
     }
 
@@ -262,6 +351,7 @@ export default function App() {
 
     setUploadFileName(fileName);
     setUploadFileSize(sizeString);
+    setSelectedFile(file);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -288,7 +378,7 @@ export default function App() {
   };
 
   // Teacher tool: Create new digital resource
-  const handleTeacherUploadSubmit = (e: React.FormEvent) => {
+  const handleTeacherUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (currentUser.role !== 'teacher') {
       alert('🔒 Chỉ vai trò Giáo viên mới có quyền đăng tải học liệu mới.');
@@ -300,6 +390,34 @@ export default function App() {
       return;
     }
 
+    let uploadedDriveFileUrl = '';
+    let isSyncedToDrive = false;
+
+    if (driveAccessToken && driveFolderId && saveToDrive) {
+      try {
+        let driveFileResult;
+        if (selectedFile) {
+          driveFileResult = await uploadFileToDrive(selectedFile, driveFolderId, driveAccessToken);
+        } else {
+          // Fallback mockup text upload
+          const mockContent = `HỌC LIỆU GREENFIELD SCHOOL\nTiêu đề: ${newTitle}\nChủ đề: ${newTopic}\nNgười soạn: ${newAuthor}\nMô tả: ${newDesc}\nNội dung:\n${newSnippet}`;
+          driveFileResult = await uploadMockFileToDrive(`${newTitle}.txt`, mockContent, 'text/plain', driveFolderId, driveAccessToken);
+        }
+        if (driveFileResult && driveFileResult.webViewLink) {
+          uploadedDriveFileUrl = driveFileResult.webViewLink;
+          isSyncedToDrive = true;
+        }
+        // Reload files list
+        const files = await listFilesInFolder(driveFolderId, driveAccessToken);
+        setDriveFiles(files);
+      } catch (err) {
+        console.error('Lỗi đồng bộ Google Drive:', err);
+      }
+    }
+
+    const isAutoApproved = currentUser.isModerator || currentUser.email === 'thom.nth@greenfield.edu.vn';
+    const initialStatus = isAutoApproved ? 'approved' : 'pending';
+
     const newResource: Resource = {
       id: `res-custom-${Date.now()}`,
       title: newTitle,
@@ -308,13 +426,14 @@ export default function App() {
       grade: newGrade,
       topic: newTopic || 'Chủ đề tổng hợp',
       author: newAuthor,
-      downloadUrl: `#download-${encodeURIComponent(uploadFileName)}`,
+      downloadUrl: uploadedDriveFileUrl || `#download-${encodeURIComponent(uploadFileName)}`,
       views: 0,
       downloads: 0,
       size: uploadFileSize || '3.5 MB',
       uploadDate: new Date().toISOString().split('T')[0],
       contentSnippet: newSnippet || 'Nội dung tóm tắt sơ lược bài học đang được biên soạn...',
-      tags: newTags ? newTags.split(',').map(t => t.trim()) : ['Tài liệu mới', 'THPT', uploadFileName.split('.').pop()?.toUpperCase() || 'FILE']
+      tags: newTags ? newTags.split(',').map(t => t.trim()) : ['Tài liệu mới', 'THPT', uploadFileName.split('.').pop()?.toUpperCase() || 'FILE'],
+      status: initialStatus
     };
 
     const updatedResources = [...resources, newResource];
@@ -330,8 +449,50 @@ export default function App() {
     setUploadFileName('');
     setUploadFileSize('');
     setUploadFileError('');
+    setSelectedFile(null);
 
-    alert(`🎉 Thành công! Thầy cô đã đăng tải bài giảng "${newTitle}" kèm tệp "${uploadFileName}" lên cổng học liệu số môn Ngữ văn.`);
+    if (isSyncedToDrive) {
+      if (isAutoApproved) {
+        alert(`🎉 Thành công! Bài giảng "${newTitle}" kèm tệp "${uploadFileName}" đã được đăng tải, tự động phê duyệt và ĐỒNG BỘ thành công lên Google Drive.`);
+      } else {
+        alert(`🎉 Thành công! Bài giảng "${newTitle}" đã được đăng tải (trạng thái: Chờ duyệt) và ĐỒNG BỘ thành công lên Google Drive. Vui lòng đợi cô Ngô Thị Hương Thơm phê duyệt.`);
+      }
+    } else {
+      if (isAutoApproved) {
+        alert(`🎉 Thành công! Thầy cô đã đăng tải bài giảng "${newTitle}" và được phê duyệt công khai ngay lập tức.`);
+      } else {
+        alert(`🎉 Thành công! Bài giảng "${newTitle}" đã được đăng tải lên hệ thống ở trạng thái Chờ duyệt. Học liệu sẽ khả dụng sau khi cô Ngô Thị Hương Thơm phê duyệt.`);
+      }
+    }
+  };
+
+  const handleApproveResource = (id: string) => {
+    setResources(prev => prev.map(res => {
+      if (res.id === id) {
+        return { 
+          ...res, 
+          status: 'approved',
+          approvedBy: currentUser.fullName
+        };
+      }
+      return res;
+    }));
+    alert('✅ Phê duyệt học liệu thành công! Tài liệu này hiện đã sẵn sàng hiển thị công khai cho tất cả học sinh.');
+  };
+
+  const handleRejectResource = (id: string) => {
+    if (window.confirm('Bạn có chắc chắn muốn từ chối phê duyệt tài liệu này? (Học sinh sẽ không thấy tài liệu này)')) {
+      setResources(prev => prev.map(res => {
+        if (res.id === id) {
+          return { 
+            ...res, 
+            status: 'rejected'
+          };
+        }
+        return res;
+      }));
+      alert('❌ Đã đánh dấu Từ chối đối với học liệu này.');
+    }
   };
 
   // Nav categories mapped to resource types
@@ -369,6 +530,14 @@ export default function App() {
       const matchTags = res.tags.some(t => t.toLowerCase().includes(q));
 
       if (!matchTitle && !matchDesc && !matchTopic && !matchAuthor && !matchTags) {
+        return false;
+      }
+    }
+
+    // 5. Filter by approval status: students & guests can only see approved items
+    const isTeacherOrModerator = currentUser.role === 'teacher' || currentUser.isModerator;
+    if (!isTeacherOrModerator) {
+      if (res.status === 'pending' || res.status === 'rejected') {
         return false;
       }
     }
@@ -602,6 +771,86 @@ export default function App() {
             </div>
           )}
 
+          {/* Moderator Control Panel (Visible only to Cô Ngô Thị Hương Thơm - isModerator) */}
+          {currentUser.isModerator && (
+            <div className="bg-[#1e102f] text-white rounded-3xl p-6 shadow-xl border border-purple-800/40 space-y-5 animate-in fade-in slide-in-from-top-3 duration-300" id="moderator-dashboard">
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-purple-800/20 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-purple-950 rounded-full flex items-center justify-center border border-purple-800">
+                    <BookOpen className="text-purple-300" size={20} />
+                  </div>
+                  <div>
+                    <h3 className="font-extrabold text-sm tracking-tight text-purple-200 uppercase flex items-center gap-1.5">
+                      <span>Cổng Kiểm Duyệt Học Liệu Duy Nhất</span>
+                      <span className="text-[10px] bg-purple-600 text-white px-2 py-0.5 rounded-full font-bold normal-case">Cô Ngô Thị Hương Thơm</span>
+                    </h3>
+                    <p className="text-xs text-purple-400 mt-0.5">Toàn bộ tài liệu giáo viên khác tải lên cần được cô phê duyệt trước khi xuất bản rộng rãi.</p>
+                  </div>
+                </div>
+                <div className="bg-purple-950/80 border border-purple-800/60 px-3 py-1.5 rounded-xl text-xs font-bold font-mono text-purple-300">
+                  Học liệu chờ duyệt: <span className="text-purple-400 font-extrabold">{resources.filter(r => r.status === 'pending').length}</span>
+                </div>
+              </div>
+
+              {/* Pending resources list */}
+              {resources.filter(r => r.status === 'pending').length === 0 ? (
+                <div className="text-center py-6 bg-purple-950/20 rounded-2xl border border-purple-900/30 border-dashed">
+                  <Check size={28} className="text-emerald-400 mx-auto mb-2" />
+                  <p className="text-xs font-bold text-purple-200">Không có học liệu nào đang chờ phê duyệt.</p>
+                  <p className="text-[10px] text-purple-400 mt-1">Cổng kiểm duyệt sạch sẽ. Cảm ơn cô đã hỗ trợ Tổ Ngữ văn!</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {resources.filter(r => r.status === 'pending').map((res) => (
+                    <div key={res.id} className="bg-purple-950/40 border border-purple-900/40 p-4 rounded-2xl flex flex-col justify-between space-y-3.5">
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] text-purple-400 font-mono">
+                          <span>Người soạn: <strong className="text-purple-200">{res.author}</strong></span>
+                          <span>{res.uploadDate}</span>
+                        </div>
+                        <h4 className="font-bold text-xs text-white mt-1.5 leading-normal">{res.title}</h4>
+                        <p className="text-[11px] text-purple-300 mt-1 line-clamp-2">{res.description}</p>
+                        <div className="mt-2 flex gap-1.5 flex-wrap">
+                          <span className="text-[9px] bg-purple-900/40 border border-purple-800/60 text-purple-300 px-2 py-0.5 rounded-lg">
+                            Khối {res.grade}
+                          </span>
+                          <span className="text-[9px] bg-purple-900/40 border border-purple-800/60 text-purple-300 px-2 py-0.5 rounded-lg uppercase">
+                            {res.type}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2 border-t border-purple-900/20 pt-3">
+                        <button
+                          onClick={() => {
+                            // Trigger the learned preview trigger dynamically
+                            const previewBtn = document.getElementById(`open-preview-button-${res.id}`);
+                            if (previewBtn) previewBtn.click();
+                          }}
+                          className="flex-1 px-3 py-1.5 bg-purple-900 hover:bg-purple-850 text-white font-bold rounded-xl text-[10px] transition-all border border-purple-800"
+                        >
+                          Đọc trước
+                        </button>
+                        <button
+                          onClick={() => handleRejectResource(res.id)}
+                          className="px-3 py-1.5 bg-red-950/40 hover:bg-red-950/60 text-red-300 font-bold rounded-xl text-[10px] transition-all border border-red-900/30"
+                        >
+                          Từ chối
+                        </button>
+                        <button
+                          onClick={() => handleApproveResource(res.id)}
+                          className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-[10px] transition-all shadow-md shadow-emerald-600/10"
+                        >
+                          Phê duyệt
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Teacher administrative control Panel (Visible only to Teachers) */}
           {currentUser.role === 'teacher' && (
             <div className="bg-purple-50/50 border border-purple-100 rounded-2xl p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shadow-sm">
@@ -643,6 +892,24 @@ export default function App() {
               syncQueue={syncQueue}
               onTriggerSync={handleTriggerSync}
               onClearQueue={handleClearSyncQueue}
+            />
+          )}
+
+          {/* Google Drive Integration Panel */}
+          {(activeTab === 'trangchu' || activeTab === 'timkiem') && (
+            <GoogleDriveManager
+              driveUser={driveUser}
+              driveAccessToken={driveAccessToken}
+              driveFiles={driveFiles}
+              isConnectingDrive={isConnectingDrive}
+              isLoadingDriveFiles={isLoadingDriveFiles}
+              onConnect={handleConnectDrive}
+              onDisconnect={handleDisconnectDrive}
+              onRefresh={handleRefreshDriveFiles}
+              onUploadSuccess={(newFile) => {
+                setDriveFiles([newFile, ...driveFiles]);
+              }}
+              folderId={driveFolderId}
             />
           )}
 
@@ -802,18 +1069,18 @@ export default function App() {
           <div className="flex items-center gap-3">
             <GreenfieldLogo variant="circles-only" size="sm" />
             <div className="text-left">
-              <p className="text-xs font-extrabold text-gray-800 tracking-wide uppercase leading-none">THPT GREENFIELD SCHOOL</p>
-              <p className="text-[10px] text-gray-400 mt-1">Cánh Diều Xanh Ươm Mầm Tương Lai</p>
+              <p className="text-xs font-extrabold text-gray-800 tracking-wide uppercase leading-none">GREENFIELD SCHOOL</p>
+              <p className="text-[10px] text-gray-400 mt-1">Happy School - An education from the heart within</p>
             </div>
           </div>
 
           {/* Strict Copyright label required by user */}
           <div className="text-center md:text-right space-y-1">
             <p className="text-xs text-gray-800 font-semibold uppercase">
-              Bản quyền thuộc Tổ Ngữ văn THPT - Greenfield School
+              Bản quyền thuộc Tổ Ngữ văn - Greenfield School
             </p>
             <p className="text-[10px] text-gray-400">
-              Phát triển bởi Cổng học liệu số thông minh THPT Greenfield © 2026. Mọi quyền được bảo lưu.
+              Phát triển bởi Cổng học liệu số thông minh Greenfield School © 2026. Mọi quyền được bảo lưu.
             </p>
           </div>
         </div>
@@ -997,6 +1264,42 @@ export default function App() {
                     placeholder="Tây Tiến, Lớp 12, Thơ"
                   />
                 </div>
+              </div>
+
+              {/* Google Drive Sync Option */}
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Cloud size={16} className={driveUser ? "text-blue-500" : "text-gray-400"} />
+                  <div>
+                    <p className="text-[11px] font-bold text-gray-700">Lưu trữ đám mây Google Drive</p>
+                    <p className="text-[9px] text-gray-400">
+                      {driveUser 
+                        ? `Tài khoản: ${driveUser.email}` 
+                        : "Sao lưu tự động học liệu vào Drive cá nhân"
+                      }
+                    </p>
+                  </div>
+                </div>
+
+                {driveUser ? (
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input 
+                      type="checkbox" 
+                      checked={saveToDrive} 
+                      onChange={(e) => setSaveToDrive(e.target.checked)}
+                      className="sr-only peer" 
+                    />
+                    <div className="w-8 h-4 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-blue-600"></div>
+                  </label>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleConnectDrive}
+                    className="px-2.5 py-1 text-[10px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg transition-all"
+                  >
+                    Liên kết Drive
+                  </button>
+                )}
               </div>
 
               <div className="pt-3 flex gap-3 justify-end border-t border-gray-50">

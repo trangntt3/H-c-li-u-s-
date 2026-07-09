@@ -248,6 +248,16 @@ export const ADMIN_USER: User = {
   isAdmin: true
 };
 
+export const MODERATOR_USER: User = {
+  id: 'teacher-moderator',
+  email: 'thom.nth@greenfield.edu.vn',
+  fullName: 'Cô Ngô Thị Hương Thơm',
+  role: 'teacher',
+  schoolName: 'THPT Greenfield School',
+  avatarUrl: 'https://api.dicebear.com/7.x/adventurer/svg?seed=HuongThom',
+  isModerator: true
+};
+
 export const INITIAL_USER: User = {
   id: 'student-123',
   email: 'tranginanh123@gmail.com',
@@ -277,6 +287,7 @@ export const TEACHER_USER: User = {
 
 export const INITIAL_ACCOUNTS: User[] = [
   ADMIN_USER,
+  MODERATOR_USER,
   TEACHER_USER,
   {
     id: 'teacher-002',
